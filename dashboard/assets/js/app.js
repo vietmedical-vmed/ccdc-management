@@ -34,6 +34,8 @@
     manager: { label: "Manager", cls: "bg-blue-50 text-blue-700 border-blue-200" },
     pm:      { label: "PM",      cls: "bg-violet-50 text-violet-700 border-violet-200" },
     am:      { label: "AM",      cls: "bg-teal-50 text-teal-700 border-teal-200" },
+    product_manager: { label: "PM", cls: "bg-violet-50 text-violet-700 border-violet-200" },
+    area_manager:    { label: "AM", cls: "bg-teal-50 text-teal-700 border-teal-200" },
   };
 
   const initials = (u) => {
