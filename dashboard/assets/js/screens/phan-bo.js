@@ -1,7 +1,8 @@
 // Màn Phân bổ CCDC — CCDC / thiết bị ký gửi (snapshot mới nhất) cạnh quota thầu theo BV, cùng nhóm SP.
 // Quota khả dụng = Quota Onhand − TH YTD.
-// Dthu TH 12T = doanh thu thực hiện 12 tháng tới tháng hiện tại − 1; tô xanh khi > Dthu sàn (mặc định 20 tỷ, lưu theo trình duyệt).
+// Dthu TH 12T = doanh thu thực hiện 12 tháng tới tháng hiện tại − 1.
 // Hệ số đầu tư         = Dthu TH 12T / khấu hao thiết bị 12T (lần).
+// Ô hệ số tô xanh khi ≥ ngưỡng hệ số đầu tư (mặc định 35 lần, lưu theo trình duyệt).
 // Hệ số đầu tư dự kiến = quota / khấu hao thiết bị trên CÙNG kỳ dự kiến (lần), tính ở ccdc-api:
 //   kỳ = tháng hiện tại → min(hết hiệu lực quota muộn nhất, hết khấu hao muộn nhất);
 //   quota mỗi đợt thầu chia đều theo thời gian hiệu lực, chỉ lấy phần rơi vào kỳ.
@@ -24,12 +25,12 @@
     return Math.round(v).toLocaleString("vi-VN");
   };
   const fmtLan = (x) => x == null ? "—" : x.toFixed(1) + " lần";
-  const SAN_KEY = "ccdc.phanBo.dthuSanTy";
-  const SAN_MAC_DINH = 20; // tỷ đồng
-  const readSan = () => {
-    try { const v = Number(localStorage.getItem(SAN_KEY)); return v > 0 ? v : SAN_MAC_DINH; } catch { return SAN_MAC_DINH; }
+  const NGUONG_KEY = "ccdc.phanBo.nguongHeSo";
+  const NGUONG_MAC_DINH = 35; // lần
+  const readNguong = () => {
+    try { const v = Number(localStorage.getItem(NGUONG_KEY)); return v > 0 ? v : NGUONG_MAC_DINH; } catch { return NGUONG_MAC_DINH; }
   };
-  const saveSan = (v) => { try { localStorage.setItem(SAN_KEY, String(v)); } catch { /* bỏ qua */ } };
+  const saveNguong = (v) => { try { localStorage.setItem(NGUONG_KEY, String(v)); } catch { /* bỏ qua */ } };
 
   // Hệ số càng thấp càng kém: < 1 lần đỏ, < 2 lần vàng
   const hsTone = (x) => x == null ? "text-slate-400" : x < 1 ? "text-red-600" : x < 2 ? "text-amber-600" : "text-slate-800";
@@ -143,11 +144,13 @@
     const [error, setError] = useState("");
     const [loai, setLoai] = useState("");
     const [tab, setTab] = useState("co_ccdc");
-    const [sanInput, setSanInput] = useState(() => String(readSan()));
+    const [nguongInput, setNguongInput] = useState(() => String(readNguong()));
     const [dong, setDong] = useState(() => new Set()); // miền đang thu gọn
     const [popup, setPopup] = useState(null);
-    const sanTy = Number(sanInput) > 0 ? Number(sanInput) : SAN_MAC_DINH;
-    useEffect(() => { saveSan(sanTy); }, [sanTy]);
+    const nguong = Number(nguongInput) > 0 ? Number(nguongInput) : NGUONG_MAC_DINH;
+    useEffect(() => { saveNguong(nguong); }, [nguong]);
+    // Đạt ngưỡng hệ số đầu tư → nền xanh, thay màu cảnh báo của hsTone
+    const hsCls = (x) => x != null && x >= nguong ? "bg-emerald-50 text-emerald-700" : hsTone(x);
 
     useEffect(() => {
       if (f.loading) return;
@@ -216,12 +219,12 @@
       h("div", { className: "flex flex-wrap items-center gap-2" },
         h(FilterSelect, { label: "Loại CCDC", searchable: true, options: data.loai_options, selected: loai ? [loai] : [], onChange: (v) => setLoai(v[0] || "") }),
         h("label", { className: "flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-[13px]" },
-          h("span", { className: "text-slate-400" }, "Dthu sàn:"),
+          h("span", { className: "text-slate-400" }, "Ngưỡng hệ số đầu tư:"),
           h("input", {
-            type: "number", min: 0, step: 1, value: sanInput, onChange: (e) => setSanInput(e.target.value),
+            type: "number", min: 0, step: 1, value: nguongInput, onChange: (e) => setNguongInput(e.target.value),
             className: "w-14 border-0 bg-transparent p-0 text-right text-[13px] font-medium tabular-nums text-blue-700 outline-none",
           }),
-          h("span", { className: "text-slate-400" }, "tỷ ₫")),
+          h("span", { className: "text-slate-400" }, "lần")),
         h("div", { className: "flex-1" }),
         h("span", { className: "text-[12px] text-slate-500" },
           "CCDC: snapshot ", h("b", { className: "font-semibold text-slate-700" }, fmtKy(data.snapshot.ky_cap_nhat)),
@@ -240,9 +243,9 @@
         title: "Quota và CCDC theo bệnh viện",
         subtitle: "Quota Onhand = thầu cũ + đợt đã tới tháng thầu · Quota Upcoming = đợt chưa tới tháng · Quota khả dụng = Onhand − TH YTD" +
           (data.dt_12t_tu ? " · Dthu TH 12T = " + fmtKy(data.dt_12t_tu + "-01") + "–" + fmtKy(data.dt_12t_den + "-01") : " · Dthu TH 12T") +
-          ", xanh khi > " + sanTy + " tỷ" +
           " · Hệ số đầu tư = Dthu TH 12T / khấu hao TB 12 tháng (1 năm khấu hao)" +
-          " · Hệ số đầu tư dự kiến = quota / khấu hao TB trên cùng kỳ (từ tháng này tới khi hết hiệu lực quota hoặc hết khấu hao, mốc nào sớm hơn)",
+          " · Hệ số đầu tư dự kiến = quota / khấu hao TB trên cùng kỳ (từ tháng này tới khi hết hiệu lực quota hoặc hết khấu hao, mốc nào sớm hơn)" +
+          " · Hệ số tô xanh khi ≥ " + nguong + " lần",
         right: h(Segmented, { options: tabs.map((t) => ({ key: t.key, label: t.label, count: t.list.length })), value: tab, onChange: setTab }),
       },
         h("div", { className: "scroll-shadow overflow-x-auto" }, h("table", { className: T.table + " min-w-[1380px]" },
@@ -279,12 +282,12 @@
                     h("td", { className: T.num + " text-slate-700" }, t.co_quota ? fmtTien(t.dt_thuc_hien) : "—"),
                     h("td", { className: T.num + " text-slate-900" }, t.co_quota ? fmtTien(t.quota_tien_con_lai) : "—"),
                     h("td", { className: T.num + " text-slate-700" }, t.dt_12t > 0 ? fmtTien(t.dt_12t) : "—"),
-                    h("td", { className: T.num + " " + hsTone(t.he_so_dau_tu),
+                    h("td", { className: T.num + " " + hsCls(t.he_so_dau_tu),
                       title: t.khau_hao_12t > 0 ? "Σ Dthu TH 12T / Σ khấu hao 12 tháng của các BV có thiết bị khấu hao" : undefined },
                       fmtLan(t.he_so_dau_tu)),
                     h("td", { className: T.num + " text-slate-800", title: t.gtcl > 0 ? "Nguyên giá " + fmtInt(t.nguyen_gia) : undefined },
                       t.gtcl > 0 ? fmtTien(t.gtcl) : "—"),
-                    h("td", { className: "whitespace-nowrap px-4 py-2 text-right tabular-nums " + hsTone(t.he_so_dau_tu_du_kien),
+                    h("td", { className: "whitespace-nowrap px-4 py-2 text-right tabular-nums " + hsCls(t.he_so_dau_tu_du_kien),
                       title: "Σ quota trong kỳ / Σ khấu hao trong kỳ của các BV có kỳ dự kiến" },
                       fmtLan(t.he_so_dau_tu_du_kien)));
                   if (!open) return [parent];
@@ -299,15 +302,15 @@
                       r.thang_thau_sap_toi && h("div", { className: "text-[11px] text-slate-400" }, fmtKy(r.thang_thau_sap_toi + "-01"))) : "—"),
                   h("td", { className: T.num + " text-slate-600" }, r.co_quota ? fmtTien(r.dt_thuc_hien) : "—"),
                   h("td", { className: T.num + " font-semibold text-slate-800" }, r.co_quota ? fmtTien(r.quota_tien_con_lai) : "—"),
-                  h("td", { className: T.num + (r.dt_12t > sanTy * 1e9 ? " bg-emerald-50 font-semibold text-emerald-700" : " text-slate-600") },
+                  h("td", { className: T.num + " text-slate-600" },
                     r.dt_12t > 0 ? fmtTien(r.dt_12t) : "—"),
-                  h("td", { className: T.num + " font-semibold " + hsTone(r.he_so_dau_tu),
+                  h("td", { className: T.num + " font-semibold " + hsCls(r.he_so_dau_tu),
                     title: r.khau_hao_12t > 0 ? "Khấu hao 12 tháng " + fmtInt(r.khau_hao_12t) : undefined },
                     fmtLan(r.he_so_dau_tu)),
                   h("td", { className: T.num + " text-slate-700",
                     title: r.gtcl > 0 ? "Nguyên giá " + fmtInt(r.nguyen_gia) + " · " + fmtInt(r.sl_co_gia) + " thiết bị có giá" : undefined },
                     r.gtcl > 0 ? fmtTien(r.gtcl) : "—"),
-                  h("td", { className: "whitespace-nowrap px-4 py-2 text-right font-semibold tabular-nums " + hsTone(r.he_so_dau_tu_du_kien),
+                  h("td", { className: "whitespace-nowrap px-4 py-2 text-right font-semibold tabular-nums " + hsCls(r.he_so_dau_tu_du_kien),
                     title: r.du_kien ? "Kỳ " + fmtKy(r.du_kien.tu + "-01") + "–" + fmtKy(r.du_kien.den + "-01") +
                       "\nQuota trong kỳ " + fmtInt(r.du_kien.quota) + "\nKhấu hao trong kỳ " + fmtInt(r.du_kien.khau_hao) : undefined },
                     fmtLan(r.he_so_dau_tu_du_kien))))];

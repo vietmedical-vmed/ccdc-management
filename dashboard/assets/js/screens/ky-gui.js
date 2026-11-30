@@ -407,7 +407,8 @@
 
   // ────────────────────────────────────────────────────────────────
   function KyGuiScreen({ user }) {
-    const canWrite = user?.permission?.canWrite;
+    // Admin hoặc PM (quản lý sản phẩm) được upload; PM chỉ trong nhóm SP của mình (ccdc-api kiểm tra)
+    const canWrite = !!(user?.permission?.canUpload || user?.permission?.canWrite);
     const f = useKgFilters(user, { requireNhom: true });
     const reload = useReload();
     const q = R.useQuery();
