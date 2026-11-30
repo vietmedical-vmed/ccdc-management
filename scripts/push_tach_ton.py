@@ -7,17 +7,22 @@ Bước:
   2. Insert ton_dau mới (đã giảm) + nhap_moi + dieu_chuyen
   3. Insert 65 tai_san mới (mã chưa có)
 
-Cách dùng:
+Cách dùng (key lấy từ biến môi trường, KHÔNG ghi vào file):
+    $env:SUPABASE_SERVICE_ROLE_KEY = "<service role / secret key>"
     python scripts/push_tach_ton.py           # dry-run (chỉ đọc, không ghi)
     python scripts/push_tach_ton.py --push    # thực sự đẩy lên Supabase
 """
 
+import os
+import sys
 import pandas as pd
 import argparse
 import re
 
-SUPABASE_URL = "https://nrfxymnfmjhbsgpipvkb.supabase.co"
-SUPABASE_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im5yZnh5bW5mbWpoYnNncGlwdmtiIiwicm9sZSI6InNlcnZpY2Vfcm9sZSIsImlhdCI6MTc4Mjg4OTY5NCwiZXhwIjoyMDk4NDY1Njk0fQ.3LBRziBs5FprQDR-cH0sb_jfS7OoQkucQseMNRXG_G4"
+SUPABASE_URL = os.environ.get("SUPABASE_URL", "https://nrfxymnfmjhbsgpipvkb.supabase.co")
+SUPABASE_KEY = os.environ.get("SUPABASE_SERVICE_ROLE_KEY", "")
+if not SUPABASE_KEY:
+    sys.exit("Thiếu biến môi trường SUPABASE_SERVICE_ROLE_KEY")
 APP_SCHEMA = "app_ccdc"
 CHUNK = 500
 BASE = r"D:\1. GIANG\Data\git\ccdc-management"
