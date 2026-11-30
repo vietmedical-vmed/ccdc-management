@@ -82,6 +82,7 @@ const MIEN_NORM: Record<string, string> = {
 type Permission = {
   canWrite: boolean;
   canUpload: boolean; // upload snapshot ký gửi (admin; PM trong phạm vi nhóm SP của mình)
+  uploadNhomSP: string[] | null; // nhóm SP được upload, null = mọi nhóm
   filterMien: string[] | null;
   filterNhomSP: string[] | null;
 };
@@ -96,17 +97,18 @@ function mienList(raw: string): string[] | null {
 function getPermission(session: Session): Permission {
   const role = (session.role || "").toLowerCase();
   switch (role) {
-    case "admin":   return { canWrite: true,  canUpload: true,  filterMien: null, filterNhomSP: null };
-    case "manager": return { canWrite: false, canUpload: false, filterMien: null, filterNhomSP: null };
-    case "pm": {
+    case "admin":   return { canWrite: true,  canUpload: true,  uploadNhomSP: null, filterMien: null, filterNhomSP: null };
+    case "manager": return { canWrite: false, canUpload: false, uploadNhomSP: null, filterMien: null, filterNhomSP: null };
+    // shared.users.role = "product_manager"; scope = các nhóm SP phụ trách, cách nhau dấu phẩy.
+    // Xem vẫn mọi nhóm SP như trước; chỉ upload trong scope.
+    case "pm":
+    case "product_manager": {
       const scopes = (session.scope || "").split(",").map(s => s.trim()).filter(Boolean);
-      return { canWrite: false, canUpload: true, filterMien: null, filterNhomSP: scopes };
-    }
-    case "am": {
-      return { canWrite: false, canUpload: false, filterMien: mienList(session.mien), filterNhomSP: null };
+      return { canWrite: false, canUpload: true, uploadNhomSP: scopes.length ? scopes : null,
+        filterMien: mienList(session.mien), filterNhomSP: null };
     }
     default: {
-      return { canWrite: false, canUpload: false, filterMien: mienList(session.mien), filterNhomSP: null };
+      return { canWrite: false, canUpload: false, uploadNhomSP: null, filterMien: mienList(session.mien), filterNhomSP: null };
     }
   }
 }
@@ -1028,7 +1030,7 @@ async function handleAction(
       const items = Array.isArray(payload.items) ? payload.items : [];
       if (!nhom) return { ok: false, error: "missing_nhom_san_pham" };
       // PM chỉ upload nhóm SP trong phạm vi (so không phân biệt hoa/thường, như fn_nhom_chuan)
-      if (perm.filterNhomSP?.length && !perm.filterNhomSP.some((s) => s.toLowerCase() === nhom.toLowerCase())) {
+      if (perm.uploadNhomSP && !perm.uploadNhomSP.some((s) => s.toLowerCase() === nhom.toLowerCase())) {
         return { ok: false, error: "Nhóm SP \"" + nhom + "\" không thuộc phạm vi quản lý của bạn" };
       }
       if (!/^\d{4}-\d{2}-\d{2}$/.test(ky)) return { ok: false, error: "invalid_ky_cap_nhat" };
