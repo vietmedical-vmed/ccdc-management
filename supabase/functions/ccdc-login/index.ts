@@ -10,6 +10,7 @@
 //   supabase secrets set TOKEN_SECRET=<chuoi_bi_mat_dai>
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { ghiLanThu, layIp, LOI_KHOA } from "./gioi_han.ts";
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -68,20 +69,24 @@ Deno.serve(async (req) => {
     (Deno.env.get("SERVICE_KEY") || Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")) ?? "",
   );
 
+  const ten = String(username);
+  const lanThu = await ghiLanThu(admin, ten, layIp(req));
+  if (lanThu.khoa) return json({ ok: false, error: LOI_KHOA }, 429);
+
   const { data: user, error } = await admin
     .schema("shared").from("users")
     .select("username, password_hash, salt, role, scope, bu, mien, ho_va_ten, active")
-    .eq("username", username)
+    .eq("username", ten)
     .maybeSingle();
 
-  if (error || !user) return json({ ok: false, error: "invalid" }, 401);
-  if (user.active === false) return json({ ok: false, error: "invalid" }, 401);
+  if (error || !user || user.active === false) return json({ ok: false, error: "invalid" }, 401);
 
   const toHash = user.salt ? (user.salt + ":" + password) : password;
   const inputHash = await sha256Hex(toHash);
   if (inputHash.toLowerCase() !== String(user.password_hash).toLowerCase()) {
     return json({ ok: false, error: "invalid" }, 401);
   }
+  await lanThu.xoa();
 
   // Đổi mật khẩu: xác thực xong thì update, KHÔNG phát token → user đăng nhập lại
   if (newPassword !== undefined && newPassword !== null && newPassword !== "") {
