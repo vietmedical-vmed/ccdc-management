@@ -885,140 +885,21 @@ async function handleAction(
       const loai = p.loai;
       if (!["nhap_moi", "huy", "mat", "dieu_chuyen"].includes(loai))
         return { ok: false, error: "invalid_loai" };
-      const app = admin.schema("app_ccdc");
-      const nowDate = p.ngay || new Date().toISOString().slice(0, 10);
-
-      // ─── Nhập mới: tạo tai_san + giao_dich ────────────────────────
+      const dl: Record<string, unknown> = { ...p, ngay: p.ngay || new Date().toISOString().slice(0, 10) };
       if (loai === "nhap_moi") {
         if (!p.ma_bravo) return { ok: false, error: "missing_ma_bravo" };
-        const sl = Number(p.so_luong || 1);
-        const dg = Number(p.don_gia || 0);
-        if (sl <= 0) return { ok: false, error: "invalid_so_luong" };
-
-        const { data: ts, error: e1 } = await app.from("tai_san").insert({
-          ma_bravo:      p.ma_bravo,
-          serial:        p.serial      || null,
-          vi_tri:        p.vi_tri      || null,
-          loai_vi_tri:   p.loai_vi_tri || null,
-          mien:          p.mien        || null,
-          pic:           p.pic         || null,
-          pic_id:        p.pic_id      || null,
-          tinh_trang:   "dang_dung",
-          trang_thai_hd: "Active",
-          so_luong:     sl,
-          nguyen_gia:   dg,
-          ngay_mua:     p.ngay_mua || nowDate,
-          ghi_chu:      p.ghi_chu || null,
-        }).select().single();
-        if (e1) throw new Error(e1.message);
-
-        const { error: e2 } = await app.from("giao_dich").insert({
-          ngay: nowDate, loai: "nhap_moi", ma_bravo: p.ma_bravo,
-          tai_san_id: ts.id, so_luong: sl, don_gia: dg,
-          ghi_chu: p.ghi_chu || null,
-        });
-        if (e2) throw new Error(e2.message);
-        return { ok: true, tai_san_id: ts.id };
+        dl.so_luong = Number(p.so_luong || 1);
+      } else {
+        if (!p.tai_san_id) return { ok: false, error: "missing_tai_san_id" };
+        dl.so_luong = Number(p.so_luong || 0);
       }
+      if (!(Number(dl.so_luong) > 0)) return { ok: false, error: "invalid_so_luong" };
 
-      // ─── Huỷ / Mất / Điều chuyển: cần tai_san_id nguồn ────────────
-      if (!p.tai_san_id) return { ok: false, error: "missing_tai_san_id" };
-      const qty = Number(p.so_luong || 0);
-      if (qty <= 0) return { ok: false, error: "invalid_so_luong" };
-
-      const { data: source, error: eSrc } = await app.from("tai_san")
-        .select("*").eq("id", p.tai_san_id).single();
-      if (eSrc || !source) return { ok: false, error: "tai_san_not_found" };
-      if (qty > Number(source.so_luong)) return { ok: false, error: "so_luong_exceeds_ton" };
-
-      const isFull = qty === Number(source.so_luong);
-      const isSerial = !!source.serial;
-      if (isSerial && !isFull) return { ok: false, error: "tb_serial_khong_the_split" };
-
-      let target_id: number;
-
-      if (loai === "huy" || loai === "mat") {
-        const tt_new = loai === "mat" ? "mat" : (p.tinh_trang_dich || "hong");
-        if (isFull) {
-          const { error: eU } = await app.from("tai_san").update({
-            tinh_trang: tt_new, trang_thai_hd: "Inactive",
-            updated_at: new Date().toISOString(),
-          }).eq("id", source.id);
-          if (eU) throw new Error(eU.message);
-          target_id = source.id;
-        } else {
-          // Split: giảm SL nguồn + tạo row mới (Inactive, tinh_trang mới)
-          const { error: eD } = await app.from("tai_san").update({
-            so_luong: Number(source.so_luong) - qty,
-            updated_at: new Date().toISOString(),
-          }).eq("id", source.id);
-          if (eD) throw new Error(eD.message);
-          const { data: nr, error: eN } = await app.from("tai_san").insert({
-            ma_bravo: source.ma_bravo, serial: null,
-            vi_tri: source.vi_tri, loai_vi_tri: source.loai_vi_tri,
-            mien: source.mien, pic: source.pic,
-            tinh_trang: tt_new, trang_thai_hd: "Inactive",
-            so_luong: qty, nguyen_gia: source.nguyen_gia,
-            ngay_mua: source.ngay_mua, ghi_chu: p.ghi_chu || null,
-          }).select().single();
-          if (eN) throw new Error(eN.message);
-          target_id = nr.id;
-        }
-        const { error: eG } = await app.from("giao_dich").insert({
-          ngay: nowDate, loai, ma_bravo: source.ma_bravo,
-          tai_san_id: target_id, so_luong: qty,
-          don_gia: Number(source.nguyen_gia),
-          ghi_chu: p.ghi_chu || null,
-        });
-        if (eG) throw new Error(eG.message);
-        return { ok: true, tai_san_id: target_id };
-      }
-
-      // ─── Điều chuyển ──────────────────────────────────────────────
-      if (loai === "dieu_chuyen") {
-        const dest = {
-          loai_vi_tri: p.loai_vi_tri_den ?? source.loai_vi_tri,
-          mien:        p.mien_den        ?? source.mien,
-          pic:         p.pic_den         ?? null,
-          pic_id:      p.pic_id_den      ?? null,
-        };
-        if (isFull) {
-          const { error: eU } = await app.from("tai_san").update({
-            ...dest, updated_at: new Date().toISOString(),
-          }).eq("id", source.id);
-          if (eU) throw new Error(eU.message);
-          target_id = source.id;
-        } else {
-          const { error: eD } = await app.from("tai_san").update({
-            so_luong: Number(source.so_luong) - qty,
-            updated_at: new Date().toISOString(),
-          }).eq("id", source.id);
-          if (eD) throw new Error(eD.message);
-          const { data: nr, error: eN } = await app.from("tai_san").insert({
-            ma_bravo: source.ma_bravo, serial: null,
-            vi_tri: source.vi_tri, // giữ nguyên (chỉ dùng cho TB legacy)
-            ...dest,
-            tinh_trang: source.tinh_trang, trang_thai_hd: "Active",
-            so_luong: qty, nguyen_gia: source.nguyen_gia,
-            ngay_mua: source.ngay_mua, ghi_chu: p.ghi_chu || null,
-          }).select().single();
-          if (eN) throw new Error(eN.message);
-          target_id = nr.id;
-        }
-        // Ledger: dùng pic_id_tu/pic_id_den (giữ cột vi_tri_tu/den để backward compat)
-        const { error: eG } = await app.from("giao_dich").insert({
-          ngay: nowDate, loai: "dieu_chuyen", ma_bravo: source.ma_bravo,
-          tai_san_id: target_id, so_luong: qty,
-          don_gia: Number(source.nguyen_gia),
-          vi_tri_tu:  source.pic_id, pic_tu:  source.pic,
-          vi_tri_den: dest.pic_id,   pic_den: dest.pic,
-          ghi_chu: p.ghi_chu || null,
-        });
-        if (eG) throw new Error(eG.message);
-        return { ok: true, tai_san_id: target_id };
-      }
-
-      return { ok: false, error: "unsupported_loai" };
+      // Trừ số lượng nguồn, tách dòng và ghi sổ trong 1 transaction, có khoá dòng tài sản
+      // (sql/migrate_giao_dich_mot_transaction.sql).
+      const { data, error } = await admin.schema("app_ccdc").rpc("fn_tao_giao_dich", { p: dl });
+      if (error) throw new Error(error.message);
+      return data;
     }
 
     // ── Snapshot ký gửi ────────────────────────────────────────────────
