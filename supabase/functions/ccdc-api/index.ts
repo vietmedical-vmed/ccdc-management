@@ -203,6 +203,9 @@ function computeDiff(oldRows: any[], newRows: any[]) {
 
 const sumSl = (rows: any[]) => rows.reduce((s: number, r: any) => s + Number(r.so_luong ?? 0), 0);
 
+// Giờ VN (UTC+7). Đọc bằng getUTC*/toISOString; đồng hồ máy chủ là UTC, chậm một ngày cho tới 7h sáng.
+const vnNow = () => new Date(Date.now() + 7 * 3600_000);
+
 function fyOf(d: Date) {
   const m = d.getUTCMonth() + 1;
   return m >= 4 ? d.getUTCFullYear() : d.getUTCFullYear() - 1;
@@ -632,7 +635,7 @@ async function handleAction(
     // ── Dashboard summary ───────────────────────────────────────────────
     // KPI + gauge budget + chart mua_moi/huy theo tháng (FY hiện tại T4-T3)
     case "dashboard_summary": {
-      const now = new Date();
+      const now = vnNow();
       const y = now.getUTCFullYear();
       const m = now.getUTCMonth() + 1;
       const fy = m >= 4 ? y : y - 1;              // FY name = starting year
@@ -885,7 +888,7 @@ async function handleAction(
       const loai = p.loai;
       if (!["nhap_moi", "huy", "mat", "dieu_chuyen"].includes(loai))
         return { ok: false, error: "invalid_loai" };
-      const dl: Record<string, unknown> = { ...p, ngay: p.ngay || new Date().toISOString().slice(0, 10) };
+      const dl: Record<string, unknown> = { ...p, ngay: p.ngay || vnNow().toISOString().slice(0, 10) };
       if (loai === "nhap_moi") {
         if (!p.ma_bravo) return { ok: false, error: "missing_ma_bravo" };
         dl.so_luong = Number(p.so_luong || 1);
@@ -1017,7 +1020,7 @@ async function handleAction(
     // Tháng M của mỗi nhóm SP = snapshot mới nhất có kỳ ≤ M (tháng chưa upload giữ số kỳ trước).
     // params: { fiscal_year? }
     case "ky_gui_dashboard": {
-      const now = new Date();
+      const now = vnNow();
       const fy = Number(payload.fiscal_year) || fyOf(now);
       const app = admin.schema("app_ccdc");
 
@@ -1163,7 +1166,7 @@ async function handleAction(
     //     quota mỗi đợt phân bổ đều theo thời gian hiệu lực, chỉ lấy phần rơi vào kỳ.
     case "phan_bo_ccdc": {
       const app = admin.schema("app_ccdc");
-      const fy = Number(payload.fiscal_year) || fyOf(new Date());
+      const fy = Number(payload.fiscal_year) || fyOf(vnNow());
       const fyLabel = "FY" + String(fy).slice(-2);
 
       let qS = app.from("snapshots").select("id, nhom_san_pham, ky_cap_nhat")
@@ -1190,7 +1193,7 @@ async function handleAction(
       ]);
 
       // Cửa sổ 12 tháng kết thúc ở tháng hiện tại − 1 (cùng cửa sổ với v_dt_12t_kh_nhom)
-      const curMonth = String(cfg.data?.value ?? new Date().toISOString().slice(0, 7)).slice(0, 7);
+      const curMonth = String(cfg.data?.value ?? vnNow().toISOString().slice(0, 7)).slice(0, 7);
       const monthIdx = (d: string) => { const [y, m] = d.slice(0, 7).split("-").map(Number); return y * 12 + m - 1; };
       const winTo = monthIdx(curMonth) - 1, winFrom = winTo - 11;
       const idxLabel = (i: number) => Math.floor(i / 12) + "-" + String(i % 12 + 1).padStart(2, "0");
@@ -1309,7 +1312,7 @@ async function handleAction(
       // Miền cho BV chỉ có quota (chưa có trong snapshot): dm_dia_ban theo nhóm SP, tháng hiện hành
       const thieuMien = [...byBv.values()].filter((b) => !b.mien && b.ma_bv).map((b) => b.ma_bv!);
       if (thieuMien.length) {
-        const thang = quota[0]?.current_month ?? new Date().toISOString().slice(0, 7);
+        const thang = quota[0]?.current_month ?? vnNow().toISOString().slice(0, 7);
         const { data, error } = await app.rpc("fn_mien_bv_list", { p_ma_bv: thieuMien, p_nhom: nhom, p_thang: thang });
         if (error) throw new Error(error.message);
         for (const m of (data ?? [])) {

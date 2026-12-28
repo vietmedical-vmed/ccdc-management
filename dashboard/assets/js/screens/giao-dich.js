@@ -32,7 +32,7 @@
   ];
 
   const PAGE_SIZE = 10;
-  const today = () => new Date().toISOString().slice(0, 10);
+  const today = () => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Ho_Chi_Minh" });
   const fmtInt = (n) => (n == null || n === "") ? "—" : Number(n).toLocaleString("vi-VN");
   const fmtMoney = (n) => (n == null || Number(n) === 0) ? "—" : Math.round(Number(n)).toLocaleString("vi-VN");
   const fmtDate = (d) => !d ? "—" : String(d).slice(0, 10);
