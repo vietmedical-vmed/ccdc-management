@@ -1514,14 +1514,21 @@ Deno.serve(async (req) => {
     (Deno.env.get("SERVICE_KEY") || Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")) ?? "",
   );
 
-  // Token còn hạn chưa đủ: tài khoản bị khoá (shared.users.active = false) phải mất quyền ngay.
+  // Token còn hạn chưa đủ: khoá tài khoản hoặc đổi quyền phải có hiệu lực ngay ở lượt gọi kế tiếp.
+  // Vai trò, BU, miền, scope lấy từ shared.users hiện tại, không lấy theo token lúc đăng nhập.
   const { data: dbUser, error: userErr } = await admin
     .schema("shared").from("users")
-    .select("active")
+    .select("active, role, bu, mien, scope, ho_va_ten")
     .eq("username", session.username)
     .maybeSingle();
   if (userErr) return json({ ok: false, error: "server_error" }, 500);
   if (!dbUser || dbUser.active === false) return json({ ok: false, error: "unauthorized" }, 401);
+  session.role = String(dbUser.role || "").toLowerCase();
+  session.bu = dbUser.bu ?? "";
+  // Miền rỗng nghĩa là không giới hạn, nên thiếu thì về "MB" như lúc đăng nhập.
+  session.mien = dbUser.mien || "MB";
+  session.scope = dbUser.scope ?? "";
+  session.ho_ten = dbUser.ho_va_ten || session.username;
 
   try {
     const result = await handleAction(action, payload ?? {}, session, admin);
