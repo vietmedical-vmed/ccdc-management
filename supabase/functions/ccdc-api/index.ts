@@ -345,20 +345,18 @@ async function handleAction(
 
     // KPI + options + mien_counts cho màn tài sản (aggregate, không phân trang)
     case "tai_san_kpi": {
-      let q = admin.schema("app_ccdc").from("tai_san")
-        .select("ma_bravo, so_luong, nguyen_gia, tinh_trang, mien, loai_vi_tri")
-        .eq("trang_thai_hd", "Active");
-
-      if (payload.loai_vi_tri) q = q.eq("loai_vi_tri", payload.loai_vi_tri);
       const search = sanitizeSearch(payload.search ?? "");
-      if (search) {
-        const s = search.replace(/"/g, "");
-        q = q.or(`ma_bravo.ilike.*${s}*,serial.ilike.*${s}*,pic.ilike.*${s}*,vi_tri.ilike.*${s}*`);
-      }
-
-      const { data, error } = await q;
-      if (error) throw new Error(error.message);
-      const rows = data ?? [];
+      const rows = await fetchAll((from, to) => {
+        let q = admin.schema("app_ccdc").from("tai_san")
+          .select("ma_bravo, so_luong, nguyen_gia, tinh_trang, mien, loai_vi_tri")
+          .eq("trang_thai_hd", "Active");
+        if (payload.loai_vi_tri) q = q.eq("loai_vi_tri", payload.loai_vi_tri);
+        if (search) {
+          const s = search.replace(/"/g, "");
+          q = q.or(`ma_bravo.ilike.*${s}*,serial.ilike.*${s}*,pic.ilike.*${s}*,vi_tri.ilike.*${s}*`);
+        }
+        return q.order("id").range(from, to);
+      });
 
       const allMa = [...new Set(rows.map((r: any) => r.ma_bravo).filter(Boolean))];
       let dmMap = new Map<string, { phan_loai: string; nhom_san_pham: string }>();
@@ -646,50 +644,57 @@ async function handleAction(
       const fyStart = `${fy}-04-01`;
       const fyEnd   = `${fy + 1}-04-01`;          // exclusive
 
-      // ── Build queries with permission filters ──
-      let dmQ = admin.schema("shared").from("dm_vat_tu")
-        .select("phan_loai", { count: "exact", head: false })
-        .in("phan_loai", ["CCDC", "THIẾT BỊ"]);
-      if (perm.filterNhomSP?.length)
-        dmQ = dmQ.in("nhom_san_pham", perm.filterNhomSP);
+      // ── Đọc hết mọi trang: các số dưới đây tự cộng từ dòng, PostgREST cắt ở 1.000 dòng mỗi lượt ──
+      const dmQ = fetchAll((from, to) => {
+        let q = admin.schema("shared").from("dm_vat_tu")
+          .select("phan_loai").in("phan_loai", ["CCDC", "THIẾT BỊ"]);
+        if (perm.filterNhomSP?.length) q = q.in("nhom_san_pham", perm.filterNhomSP);
+        return q.order("id").range(from, to);
+      });
 
-      let tsQ = admin.schema("app_ccdc").from("tai_san")
-        .select("id, ma_bravo, so_luong, nguyen_gia, mien, loai_vi_tri, pic, trang_thai_hd")
-        .eq("trang_thai_hd", "Active");
-      if (perm.filterMien) tsQ = tsQ.in("mien", perm.filterMien);
+      const tsQ = fetchAll((from, to) => {
+        let q = admin.schema("app_ccdc").from("tai_san")
+          .select("id, ma_bravo, so_luong, nguyen_gia, mien, loai_vi_tri, pic, trang_thai_hd")
+          .eq("trang_thai_hd", "Active");
+        if (perm.filterMien) q = q.in("mien", perm.filterMien);
+        return q.order("id").range(from, to);
+      });
 
-      let budgetQ = admin.schema("app_ccdc").from("v_budget_canh_bao")
-        .select("*").eq("fy", fy);
-      if (perm.filterNhomSP?.length)
-        budgetQ = budgetQ.in("nhom_san_pham", perm.filterNhomSP);
+      const budgetQ = fetchAll((from, to) => {
+        let q = admin.schema("app_ccdc").from("v_budget_canh_bao").select("*").eq("fy", fy);
+        if (perm.filterNhomSP?.length) q = q.in("nhom_san_pham", perm.filterNhomSP);
+        return q.order("id").range(from, to);
+      });
 
-      const [dmCnt, tsRes, gdFyRes, recentRes, budgetRes, conLaiRes] = await Promise.all([
+      const [dmRows, tsRows, gdFyRows, recentRes, budgetRaw, conLaiRows] = await Promise.all([
         dmQ,
         tsQ,
-        admin.schema("app_ccdc").from("giao_dich")
+        fetchAll((from, to) => admin.schema("app_ccdc").from("giao_dich")
           .select("ngay, loai, thanh_tien, so_luong, ma_bravo, tai_san_id")
           .in("loai", ["nhap_moi", "huy", "mat"])
-          .gte("ngay", fyStart).lt("ngay", fyEnd),
+          .gte("ngay", fyStart).lt("ngay", fyEnd).order("id").range(from, to)),
         admin.schema("app_ccdc").from("giao_dich")
           .select("id, ngay, loai, ma_bravo, tai_san_id, so_luong, thanh_tien, ghi_chu")
           .order("ngay", { ascending: false }).order("id", { ascending: false }).limit(30),
         budgetQ,
-        admin.schema("app_ccdc").from("v_gia_tri_con_lai").select("gia_tri_con_lai"),
+        fetchAll((from, to) => admin.schema("app_ccdc").from("v_gia_tri_con_lai")
+          .select("gia_tri_con_lai").order("id").range(from, to)),
       ]);
 
       // KPI mã
       const cntByPl: Record<string, number> = { CCDC: 0, "THIẾT BỊ": 0 };
-      for (const d of (dmCnt.data ?? [])) if (d.phan_loai in cntByPl) cntByPl[d.phan_loai]++;
+      for (const d of dmRows) if (d.phan_loai in cntByPl) cntByPl[d.phan_loai]++;
 
       // KPI tai_san — enrich with dm_vat_tu early (needed for PM filter)
-      let ts = tsRes.data ?? [];
+      let ts = tsRows;
       const tsMaList = [...new Set(ts.map((r: any) => r.ma_bravo).filter(Boolean))];
       const plMap = new Map<string, string>();
       const nspMap = new Map<string, string>();
-      if (tsMaList.length) {
-        const plRes = await admin.schema("shared").from("dm_vat_tu")
-          .select("ma_bravo, phan_loai, nhom_san_pham").in("ma_bravo", tsMaList);
-        for (const d of (plRes.data ?? [])) {
+      for (let i = 0; i < tsMaList.length; i += 200) {
+        const { data: chunk, error: e } = await admin.schema("shared").from("dm_vat_tu")
+          .select("ma_bravo, phan_loai, nhom_san_pham").in("ma_bravo", tsMaList.slice(i, i + 200));
+        if (e) throw new Error(e.message);
+        for (const d of (chunk ?? [])) {
           plMap.set(d.ma_bravo, d.phan_loai);
           nspMap.set(d.ma_bravo, d.nhom_san_pham);
         }
@@ -703,7 +708,7 @@ async function handleAction(
       const so_luong_tong = ts.reduce((s: number, r: any) => s + Number(r.so_luong ?? 0), 0);
 
       // KPI YTD — post-filter giao_dich for PM/AM
-      let gdFy = gdFyRes.data ?? [];
+      let gdFy = gdFyRows;
       if (perm.filterNhomSP?.length)
         gdFy = gdFy.filter((r: any) => perm.filterNhomSP!.includes(nspMap.get(r.ma_bravo) || ""));
       if (perm.filterMien) {
@@ -722,11 +727,10 @@ async function handleAction(
       const ton_dau_ky = so_luong_tong + sl_huy_mat_ytd - sl_mua_moi_ytd;
 
       // KPI giá trị còn lại (view — cannot filter by scope, show global)
-      const tong_gia_tri_con_lai = (conLaiRes.data ?? [])
+      const tong_gia_tri_con_lai = conLaiRows
         .reduce((s: number, r: any) => s + Number(r.gia_tri_con_lai ?? 0), 0);
 
       // Budget cả năm FY hiện tại — aggregate theo nhóm SP cho gauge
-      const budgetRaw = budgetRes.data ?? [];
       const budgetByNhom: Record<string, { nhom_san_pham: string; sl_dang_ky: number; sl_da_dung: number; da_chi: number; tien_dang_ky: number }> = {};
       for (const r of budgetRaw) {
         const k = r.nhom_san_pham || "(tất cả)";
