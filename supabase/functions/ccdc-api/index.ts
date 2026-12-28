@@ -435,11 +435,15 @@ async function handleAction(
       const from = (page - 1) * pageSize;
       const to = from + pageSize - 1;
 
+      // Người bị giới hạn miền: nối trong với tai_san để lọc miền ngay ở DB, nên total và phân trang đúng.
+      // Dòng không gắn tài sản thì không rõ miền, không trả cho họ (như màn tổng quan).
       let q = admin.schema("app_ccdc").from("giao_dich")
         .select("id, ngay, loai, ma_bravo, tai_san_id, so_luong, don_gia, thanh_tien, " +
-                "vi_tri_tu, vi_tri_den, pic_tu, pic_den, ghi_chu, created_at",
+                "vi_tri_tu, vi_tri_den, pic_tu, pic_den, ghi_chu, created_at" +
+                (perm.filterMien ? ", tai_san!inner(mien)" : ""),
                 { count: "exact" });
 
+      if (perm.filterMien)   q = q.in("tai_san.mien", perm.filterMien);
       if (payload.loai)      q = q.eq("loai", payload.loai);
       if (payload.from_date) q = q.gte("ngay", payload.from_date);
       if (payload.to_date)   q = q.lte("ngay", payload.to_date);
@@ -452,7 +456,7 @@ async function handleAction(
       q = q.order("ngay", { ascending: false }).order("id", { ascending: false }).range(from, to);
       const { data, count, error } = await q;
       if (error) throw new Error(error.message);
-      const rows = data ?? [];
+      const rows = (data ?? []).map(({ tai_san: _ts, ...r }: any) => r);
 
       const maList = [...new Set(rows.map((r: any) => r.ma_bravo).filter(Boolean))];
       let dmMap2 = new Map<string, { ten: string; nsp: string; ncc: string | null }>();
@@ -471,17 +475,6 @@ async function handleAction(
       if (perm.filterNhomSP?.length)
         enriched = enriched.filter((r: any) =>
           perm.filterNhomSP!.includes(dmMap2.get(r.ma_bravo)?.nsp || ""));
-
-      if (perm.filterMien) {
-        const tsIds = [...new Set(enriched.map((r: any) => r.tai_san_id).filter(Boolean))];
-        if (tsIds.length) {
-          const tsRes = await admin.schema("app_ccdc").from("tai_san")
-            .select("id, mien").in("id", tsIds);
-          const mienSet = new Set(
-            (tsRes.data ?? []).filter((t: any) => perm.filterMien!.includes(t.mien)).map((t: any) => t.id));
-          enriched = enriched.filter((r: any) => mienSet.has(r.tai_san_id));
-        }
-      }
 
       enriched.sort((a: any, b: any) => {
         const da = String(a.ngay ?? ""), db = String(b.ngay ?? "");
@@ -540,7 +533,8 @@ async function handleAction(
 
       const maList = items.map((r: any) => r.ma_bravo);
       const existingMap = new Map<string, { id: number; so_luong: number; don_gia: number | null }>();
-      if (maList.length && nam_tai_chinh) {
+      const mienDuocXem = !perm.filterMien || perm.filterMien.includes(mien);
+      if (maList.length && nam_tai_chinh && mienDuocXem) {
         let eq = admin.schema("app_ccdc").from("ngan_sach")
           .select("ma_bravo, so_luong, don_gia, id")
           .eq("nam_tai_chinh", Number(nam_tai_chinh))
@@ -569,6 +563,7 @@ async function handleAction(
         .order("ma_bravo");
       if (perm.filterNhomSP?.length)
         qNS = qNS.in("nhom_san_pham", perm.filterNhomSP);
+      if (perm.filterMien) qNS = qNS.in("mien", perm.filterMien);
       const { data, error } = await qNS;
       if (error) throw new Error(error.message);
       return { ok: true, rows: data ?? [] };
@@ -662,6 +657,7 @@ async function handleAction(
 
       const budgetQ = fetchAll((from, to) => {
         let q = admin.schema("app_ccdc").from("v_budget_canh_bao").select("*").eq("fy", fy);
+        if (perm.filterMien) q = q.in("mien", perm.filterMien);
         if (perm.filterNhomSP?.length) q = q.in("nhom_san_pham", perm.filterNhomSP);
         return q.order("id").range(from, to);
       });
