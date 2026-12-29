@@ -1,6 +1,6 @@
 // Supabase Edge Function: ccdc-login
 // Pattern chuẩn chung org (giống sale_target-login, order-login, kpi login):
-//   - Đọc shared.users, xác thực SHA-256(salt:pw) hoặc SHA-256(pw) nếu không salt
+//   - Mật khẩu chỉ kiểm và đặt qua shared.kiem_tra_mat_khau, shared.dat_mat_khau; hàm này không đọc hash
 //   - Phát token = base64url(payloadJSON) + "." + base64url(HMAC-SHA256), hạn 8h
 //   - Ký bằng TOKEN_SECRET (dùng chung mọi app trong project)
 //
@@ -25,11 +25,6 @@ function json(body: unknown, status = 200) {
 }
 
 const enc = new TextEncoder();
-
-async function sha256Hex(text: string) {
-  const buf = await crypto.subtle.digest("SHA-256", enc.encode(text));
-  return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, "0")).join("");
-}
 
 function b64url(bytes: Uint8Array) {
   const s = btoa(String.fromCharCode(...bytes));
@@ -75,29 +70,32 @@ Deno.serve(async (req) => {
 
   const { data: user, error } = await admin
     .schema("shared").from("users")
-    .select("username, password_hash, salt, role, scope, bu, mien, ho_va_ten, active")
+    .select("username, role, scope, bu, mien, ho_va_ten, active")
     .eq("username", ten)
     .maybeSingle();
 
   if (error || !user || user.active === false) return json({ ok: false, error: "invalid" }, 401);
 
-  const toHash = user.salt ? (user.salt + ":" + password) : password;
-  const inputHash = await sha256Hex(toHash);
-  if (inputHash.toLowerCase() !== String(user.password_hash).toLowerCase()) {
-    return json({ ok: false, error: "invalid" }, 401);
+  const { data: dung, error: loiKiem } = await admin.schema("shared")
+    .rpc("kiem_tra_mat_khau", { p_username: user.username, p_mat_khau: String(password) });
+  if (loiKiem) {
+    console.error("kiem_tra_mat_khau:", loiKiem.message);
+    await lanThu.xoa(); // lỗi máy chủ, không tính là gõ sai
+    return json({ ok: false, error: "Không kiểm tra được mật khẩu, thử lại sau" }, 500);
   }
+  if (dung !== true) return json({ ok: false, error: "invalid" }, 401);
   await lanThu.xoa();
 
   // Đổi mật khẩu: xác thực xong thì update, KHÔNG phát token → user đăng nhập lại
   if (newPassword !== undefined && newPassword !== null && newPassword !== "") {
-    if (String(newPassword).length < 6) return json({ ok: false, error: "weak_password" }, 400);
+    if ([...String(newPassword)].length < 8) return json({ ok: false, error: "weak_password" }, 400);
     if (String(newPassword) === String(password)) return json({ ok: false, error: "same_password" }, 400);
-    const newHash = await sha256Hex(user.salt ? (user.salt + ":" + String(newPassword)) : String(newPassword));
-    const { error: upErr } = await admin
-      .schema("shared").from("users")
-      .update({ password_hash: newHash })
-      .eq("username", user.username);
-    if (upErr) return json({ ok: false, error: "update_failed" }, 500);
+    const { error: upErr } = await admin.schema("shared")
+      .rpc("dat_mat_khau", { p_username: user.username, p_mat_khau: String(newPassword) });
+    if (upErr) {
+      console.error("dat_mat_khau:", upErr.message);
+      return json({ ok: false, error: "update_failed" }, 500);
+    }
     return json({ ok: true, changed: true });
   }
 

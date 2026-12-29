@@ -87,9 +87,9 @@ supabase secrets set TOKEN_SECRET=<chuỗi_bí_mật_dài>
 
 ## Đăng nhập
 
-- Dùng chung tài khoản với các app khác: bảng `shared.users` (`username`, `password_hash`, `salt`).
+- Dùng chung tài khoản với các app khác: bảng `shared.users` (mật khẩu kiểm qua `shared.kiem_tra_mat_khau`).
 - Đăng nhập lần đầu: `username` + `password`.
-- Đổi mật khẩu: bấm **"Đổi mật khẩu"** ở form login, nhập mật khẩu hiện tại + mật khẩu mới (≥ 6 ký tự).
+- Đổi mật khẩu: bấm **"Đổi mật khẩu"** ở form login, nhập mật khẩu hiện tại + mật khẩu mới (≥ 8 ký tự).
 
 ---
 
