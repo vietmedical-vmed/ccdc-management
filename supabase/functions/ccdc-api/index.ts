@@ -740,7 +740,7 @@ async function handleAction(
         agg.sl_dang_ky  += Number(r.sl_dang_ky ?? 0);
         agg.sl_da_dung  += Number(r.sl_da_dung ?? 0);
         agg.da_chi      += Number(r.da_chi ?? 0);
-        agg.tien_dang_ky += Number(r.sl_dang_ky ?? 0) * Number(r.don_gia_mua ?? 0);
+        agg.tien_dang_ky += Number(r.sl_dang_ky ?? 0) * Number(r.don_gia ?? 0);
       }
       const budget = Object.values(budgetByNhom).map(r => ({
         ...r,
@@ -756,7 +756,7 @@ async function handleAction(
       const tong_sl_da_dung = budgetRaw.reduce((s: number, r: any) =>
         s + Number(r.sl_da_dung ?? 0), 0);
       const tong_tien_dang_ky = budgetRaw.reduce((s: number, r: any) =>
-        s + Number(r.sl_dang_ky ?? 0) * Number(r.don_gia_mua ?? 0), 0);
+        s + Number(r.sl_dang_ky ?? 0) * Number(r.don_gia ?? 0), 0);
 
       // Chart 12 tháng FY: fill 0 nếu tháng chưa có data
       const chartMap: Record<string, { nhap_moi: number; huy: number }> = {};
