@@ -154,7 +154,8 @@ returns int language sql immutable as $$
 $$;
 
 create or replace function app_ccdc.fn_gia_tri_con_lai(
-  nguyen_gia numeric, ngay_mua date, so_thang int, ngay_tinh date default current_date
+  nguyen_gia numeric, ngay_mua date, so_thang int,
+  ngay_tinh date default (now() at time zone 'Asia/Ho_Chi_Minh')::date
 ) returns numeric language sql immutable as $$
   select case
     when nguyen_gia is null then 0
