@@ -1,8 +1,8 @@
 -- =====================================================================
 -- Migration: đóng quyền truy cập trực tiếp vào schema app_ccdc
 --
--- Vấn đề: schema.sql, migrate_ngan_sach_v2.sql và migrate_snapshot_ky_gui.sql
--- cho role `authenticated` đọc, thêm, sửa, xoá mọi bảng app_ccdc
+-- Vấn đề: bản cũ của schema.sql, migrate_ngan_sach_v2.sql và
+-- migrate_snapshot_ky_gui.sql cho role `authenticated` đọc, thêm, sửa, xoá mọi bảng app_ccdc
 -- (policy p_read_auth / p_write_auth dùng using (true)). App KPI cấp JWT có
 -- role `authenticated` cho mọi tài khoản đang hoạt động, nên bất kỳ ai đăng
 -- nhập được KPI đều gọi thẳng REST API để đọc và ghi dữ liệu CCDC.
@@ -14,9 +14,8 @@
 -- Chạy 1 lần trên SQL Editor. Idempotent, 1 transaction: bước kiểm tra cuối
 -- báo lỗi thì toàn bộ thay đổi được huỷ.
 --
--- KHÔNG chạy lại schema.sql, migrate_ngan_sach_v2.sql hay
--- migrate_snapshot_ky_gui.sql sau file này: chúng cấp lại các quyền trên.
--- Nếu buộc phải chạy lại thì chạy file này ngay sau đó.
+-- Từ 30/12/2026 ba file trên không còn cấp các quyền này. Bản lấy từ commit
+-- cũ hơn thì vẫn cấp; lỡ chạy bản cũ thì chạy lại file này ngay sau đó.
 --
 -- KIỂM TRA TRƯỚC KHI CHẠY (chỉ đọc). Câu này tìm hàm và view NGOÀI app_ccdc
 -- có dùng app_ccdc. Trong các repo hiện không có; nếu ra dòng nào thì xem nó

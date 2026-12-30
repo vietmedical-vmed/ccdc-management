@@ -139,7 +139,7 @@ create or replace view app_ccdc.v_snapshot_mien_sl as
   from app_ccdc.snapshot_items si
   group by si.snapshot_id, si.mien;
 
--- 8. RLS
+-- 8. RLS, chỉ service_role được đọc và ghi
 alter table app_ccdc.snapshots      enable row level security;
 alter table app_ccdc.snapshot_items  enable row level security;
 
@@ -149,19 +149,13 @@ begin
   foreach t in array array['snapshots','snapshot_items'] loop
     execute format('drop policy if exists p_read_auth  on app_ccdc.%I', t);
     execute format('drop policy if exists p_write_auth on app_ccdc.%I', t);
-    execute format(
-      'create policy p_read_auth  on app_ccdc.%I for select to authenticated using (true)', t);
-    execute format(
-      'create policy p_write_auth on app_ccdc.%I for all to authenticated using (true) with check (true)', t);
   end loop;
 end $$;
 
-grant select, insert, update, delete on app_ccdc.snapshots     to authenticated;
-grant select, insert, update, delete on app_ccdc.snapshot_items to authenticated;
+revoke all on app_ccdc.snapshots, app_ccdc.snapshot_items from public, anon, authenticated;
 grant all on app_ccdc.snapshots      to service_role;
 grant all on app_ccdc.snapshot_items to service_role;
 grant select on app_ccdc.v_bv_mien, app_ccdc.v_latest_snapshot, app_ccdc.v_ky_gui_hien_tai,
                 app_ccdc.v_snapshot_mien_sl to service_role;
-grant usage, select on all sequences in schema app_ccdc to authenticated;
 
 commit;

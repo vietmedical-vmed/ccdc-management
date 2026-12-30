@@ -292,7 +292,9 @@ create or replace view app_ccdc.v_budget_canh_bao as
 
 
 -- ====================================================================
--- 8. RLS  (đọc mở cho user đăng nhập; ghi tạm mở — siết theo role sau)
+-- 8. RLS + quyền: chỉ service_role (edge function ccdc-api, script import).
+--    KHÔNG cấp quyền hay policy cho anon/authenticated: app KPI phát token
+--    role `authenticated` cho mọi tài khoản, cấp ở đây là mở cả app CCDC.
 -- ====================================================================
 alter table app_ccdc.ccdc_thuoc_tinh   enable row level security;
 alter table app_ccdc.cau_hinh_khau_hao enable row level security;
@@ -308,25 +310,22 @@ begin
   ] loop
     execute format('drop policy if exists p_read_auth  on app_ccdc.%I', t);
     execute format('drop policy if exists p_write_auth on app_ccdc.%I', t);
-    execute format(
-      'create policy p_read_auth  on app_ccdc.%I for select to authenticated using (true)', t);
-    -- TODO: siết theo role trong JWT, vd: with check (upper(auth.jwt()->>''role'') = ''ADMIN'')
-    execute format(
-      'create policy p_write_auth on app_ccdc.%I for all to authenticated using (true) with check (true)', t);
   end loop;
 end $$;
 
--- Cấp quyền cho service_role & authenticated đọc/ghi
-grant usage on schema app_ccdc to service_role, authenticated, anon;
+grant usage on schema app_ccdc to service_role;
 grant all on all tables    in schema app_ccdc to service_role;
 grant all on all sequences in schema app_ccdc to service_role;
-grant select, insert, update, delete on all tables in schema app_ccdc to authenticated;
-grant usage, select on all sequences in schema app_ccdc to authenticated;
+revoke all on all tables    in schema app_ccdc from public, anon, authenticated;
+revoke all on all sequences in schema app_ccdc from public, anon, authenticated;
+revoke all on schema app_ccdc from public, anon, authenticated;
 
 alter default privileges in schema app_ccdc
   grant all on tables to service_role;
 alter default privileges in schema app_ccdc
-  grant select, insert, update, delete on tables to authenticated;
+  revoke all on tables from anon, authenticated;
+alter default privileges in schema app_ccdc
+  revoke all on sequences from anon, authenticated;
 
 -- =====================================================================
 -- HẾT. Thứ tự dùng:

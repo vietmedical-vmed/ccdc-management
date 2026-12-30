@@ -20,17 +20,14 @@ create table app_ccdc.ngan_sach (
   unique (nam_tai_chinh, ma_bravo, mien)
 );
 
--- 3. RLS + policy (giống cũ)
+-- 3. RLS, chỉ service_role được đọc và ghi
 alter table app_ccdc.ngan_sach enable row level security;
 
 drop policy if exists p_read_auth  on app_ccdc.ngan_sach;
 drop policy if exists p_write_auth on app_ccdc.ngan_sach;
-create policy p_read_auth  on app_ccdc.ngan_sach for select to authenticated using (true);
-create policy p_write_auth on app_ccdc.ngan_sach for all    to authenticated using (true) with check (true);
 
-grant select, insert, update, delete on app_ccdc.ngan_sach to authenticated;
+revoke all on app_ccdc.ngan_sach from public, anon, authenticated;
 grant all on app_ccdc.ngan_sach to service_role;
-grant usage, select on all sequences in schema app_ccdc to authenticated;
 
 -- 4. View cảnh báo mới — so sánh SL đăng ký vs SL nhập mới, kèm giá trị tiền
 create or replace view app_ccdc.v_budget_canh_bao as
