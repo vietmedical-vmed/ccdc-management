@@ -353,6 +353,7 @@ async function handleAction(
         let q = admin.schema("app_ccdc").from("tai_san")
           .select("ma_bravo, so_luong, nguyen_gia, tinh_trang, mien, loai_vi_tri")
           .eq("trang_thai_hd", "Active");
+        if (perm.filterMien) q = q.in("mien", perm.filterMien);
         if (payload.loai_vi_tri) q = q.eq("loai_vi_tri", payload.loai_vi_tri);
         if (search) {
           const s = search.replace(/"/g, "");
@@ -677,7 +678,7 @@ async function handleAction(
           .order("ngay", { ascending: false }).order("id", { ascending: false }).limit(30),
         budgetQ,
         fetchAll((from, to) => admin.schema("app_ccdc").from("v_gia_tri_con_lai")
-          .select("gia_tri_con_lai").order("id").range(from, to)),
+          .select("id, gia_tri_con_lai").order("id").range(from, to)),
       ]);
 
       // KPI mã
@@ -725,8 +726,10 @@ async function handleAction(
         .reduce((s: number, r: any) => s + Number(r.so_luong ?? 0), 0);
       const ton_dau_ky = so_luong_tong + sl_huy_mat_ytd - sl_mua_moi_ytd;
 
-      // KPI giá trị còn lại (view — cannot filter by scope, show global)
+      // KPI giá trị còn lại: view không có miền và nhóm SP nên lọc theo tài sản trong phạm vi (ts)
+      const tsIds = new Set(ts.map((r: any) => r.id));
       const tong_gia_tri_con_lai = conLaiRows
+        .filter((r: any) => (!perm.filterMien && !perm.filterNhomSP?.length) || tsIds.has(r.id))
         .reduce((s: number, r: any) => s + Number(r.gia_tri_con_lai ?? 0), 0);
 
       // Budget cả năm FY hiện tại — aggregate theo nhóm SP cho gauge
